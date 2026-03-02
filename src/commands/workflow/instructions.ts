@@ -14,6 +14,7 @@ import {
   resolveSchema,
   type ArtifactInstructions,
 } from '../../core/artifact-graph/index.js';
+import { getGovernanceConfig, readProjectConfig } from '../../core/project-config.js';
 import {
   validateChangeExists,
   validateSchemaExists,
@@ -79,12 +80,21 @@ export async function instructionsCommand(
 
     const instructions = generateInstructions(context, artifactId, projectRoot);
     const isBlocked = instructions.dependencies.some((d) => !d.done);
+    const hasGovernanceBlock = (instructions.missingApprovals?.length ?? 0) > 0;
 
     spinner.stop();
 
     if (options.json) {
       console.log(JSON.stringify(instructions, null, 2));
       return;
+    }
+
+    if (hasGovernanceBlock && instructions.missingApprovals) {
+      throw new Error(
+        `Artifact generation blocked by missing required human approvals:\n  ${instructions.missingApprovals.join(
+          '\n  '
+        )}`
+      );
     }
 
     printInstructionsText(instructions, isBlocked);
@@ -312,6 +322,7 @@ export async function generateApplyInstructions(
   // loadChangeContext will auto-detect schema from metadata if not provided
   const context = loadChangeContext(projectRoot, changeName, schemaName);
   const changeDir = path.join(projectRoot, 'openspec', 'changes', changeName);
+  const governance = getGovernanceConfig(readProjectConfig(projectRoot));
 
   // Get the full schema to access the apply phase configuration
   const schema = resolveSchema(context.schemaName, projectRoot);
@@ -357,6 +368,31 @@ export async function generateApplyInstructions(
   const complete = tasks.filter((t) => t.done).length;
   const remaining = total - complete;
 
+  // Governance approval gates for apply readiness
+  const missingApprovals: string[] = [];
+  const pushApprovalIfMissing = (enabled: boolean, relPath: string, label: string): void => {
+    if (!enabled) return;
+    const fullPath = path.join(changeDir, relPath);
+    if (!fs.existsSync(fullPath)) {
+      missingApprovals.push(`${label} (${relPath})`);
+    }
+  };
+  pushApprovalIfMissing(
+    governance.stageApprovals.beforeApply,
+    governance.approvalFiles.beforeApply,
+    'beforeApply approval'
+  );
+  if (
+    governance.testingStrategy.default === 'test-last' &&
+    governance.testingStrategy.requireApprovalForTestLast
+  ) {
+    pushApprovalIfMissing(
+      governance.stageApprovals.testLastOverride || governance.testingStrategy.requireApprovalForTestLast,
+      governance.approvalFiles.testLastOverride,
+      'testLastOverride approval'
+    );
+  }
+
   // Determine state and instruction
   let state: ApplyInstructions['state'];
   let instruction: string;
@@ -364,6 +400,9 @@ export async function generateApplyInstructions(
   if (missingArtifacts.length > 0) {
     state = 'blocked';
     instruction = `Cannot apply this change yet. Missing artifacts: ${missingArtifacts.join(', ')}.\nUse the openspec-continue-change skill to create the missing artifacts first.`;
+  } else if (missingApprovals.length > 0) {
+    state = 'blocked';
+    instruction = `Cannot apply this change yet. Missing required human approvals: ${missingApprovals.join(', ')}.\n\nAsk the user: "Your project requires approval before proceeding. The missing approvals are: ${missingApprovals.join(', ')}. Shall I mark this as approved?"\n\nIf the user says yes:\n- Create each approval file at its specified path with content: "Approved by [user] on [date]\\n\\nThis approval was granted to proceed with implementation."\n- Confirm the files were created\n- Continue with the workflow\n\nIf the user says no:\n- Explain what's needed to unblock (create the approval files manually or adjust governance config)\n- Pause and wait for further instructions`;
   } else if (tracksFile && !tracksFileExists) {
     // Tracking file configured but doesn't exist yet
     const tracksFilename = path.basename(tracksFile);
@@ -395,6 +434,7 @@ export async function generateApplyInstructions(
     tasks,
     state,
     missingArtifacts: missingArtifacts.length > 0 ? missingArtifacts : undefined,
+    missingApprovals: missingApprovals.length > 0 ? missingApprovals : undefined,
     instruction,
   };
 }
@@ -429,7 +469,17 @@ export async function applyInstructionsCommand(options: ApplyInstructionsOptions
 }
 
 export function printApplyInstructionsText(instructions: ApplyInstructions): void {
-  const { changeName, schemaName, contextFiles, progress, tasks, state, missingArtifacts, instruction } = instructions;
+  const {
+    changeName,
+    schemaName,
+    contextFiles,
+    progress,
+    tasks,
+    state,
+    missingArtifacts,
+    missingApprovals,
+    instruction,
+  } = instructions;
 
   console.log(`## Apply: ${changeName}`);
   console.log(`Schema: ${schemaName}`);
@@ -441,6 +491,14 @@ export function printApplyInstructionsText(instructions: ApplyInstructions): voi
     console.log();
     console.log(`Missing artifacts: ${missingArtifacts.join(', ')}`);
     console.log('Use the openspec-continue-change skill to create these first.');
+    console.log();
+  }
+  if (state === 'blocked' && missingApprovals && missingApprovals.length > 0) {
+    console.log('### ⚠️ Missing Approvals');
+    console.log();
+    for (const approval of missingApprovals) {
+      console.log(`- ${approval}`);
+    }
     console.log();
   }
 

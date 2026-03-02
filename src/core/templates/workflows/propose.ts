@@ -17,7 +17,7 @@ I'll create a change with artifacts:
 - design.md (how)
 - tasks.md (implementation steps)
 
-When ready to implement, run /opsx:apply
+When ready, just tell me to start implementing.
 
 ---
 
@@ -25,22 +25,128 @@ When ready to implement, run /opsx:apply
 
 **Steps**
 
-1. **If no clear input provided, ask what they want to build**
+1. **Check if this should resume an active change first**
 
-   Use the **AskUserQuestion tool** (open-ended, no preset options) to ask:
+   If the user asks to continue previous work (or mentions ongoing work):
+   - Run \`openspec list --json\`
+   - If exactly one active change exists, offer to resume it immediately
+   - If multiple active changes exist, use **AskUserQuestion tool** to select one
+   - If no active changes exist, continue with propose flow
+
+2. **Intake — understand what the user wants to build**
+
+   If the user's intent was passed in from the default entry skill (they already stated it), use it directly — do NOT ask again.
+
+   If no intent is available, use the **AskUserQuestion tool** (open-ended) to ask:
    > "What change do you want to work on? Describe what you want to build or fix."
 
-   From their description, derive a kebab-case name (e.g., "add user authentication" → \`add-user-auth\`).
+   From the intent, derive a kebab-case change name (e.g., "add user authentication" → \`add-user-auth\`).
 
-   **IMPORTANT**: Do NOT proceed without understanding what the user wants to build.
+   **IMPORTANT**: Do NOT proceed without a clear intent.
 
-2. **Create the change directory**
+3. **Functional trace — build a model of how this area works today**
+
+   Before asking any questions or creating any artifacts, read the codebase and build a genuine functional model of the system in the relevant area. This replaces shallow keyword searching with real behavioral understanding.
+
+   a. **Identify the relevant area** from the intent (e.g., "add search" → look for search/query/filter/index logic; "add auth" → look for login/token/session/middleware logic)
+
+   b. **Trace the end-to-end flow** for this area:
+      - **Entry point**: what API endpoint, CLI command, event, or user action triggers this behavior?
+      - **Data flow**: how does data move from the entry point through components to the output?
+      - **Component contracts**: for each boundary, what does the caller send and what does the receiver expect?
+      - **Current capabilities**: what can the system do in this area today?
+      - **Gaps / limitations**: what is missing, broken, or constrained (likely what the change addresses)
+      - **Abstraction audit**: for each component boundary found, note whether the dependency is concrete or abstract:
+        - Does the caller import a concrete class / SDK / ORM model directly? (tight coupling)
+        - Or does it depend on an interface, protocol, or abstract base type? (loose coupling)
+        - Note every place where infrastructure is directly instantiated (DB client, HTTP client, file system, message queue, external SDK)
+
+   c. **Produce a Functional Model** — write it out in this format:
+
+      \`\`\`markdown
+      ## How [feature area] currently works
+
+      **Entry point**: [e.g., GET /api/products?q=... handled by ProductController]
+
+      **Flow**:
+      1. [Component A] receives [input], validates [fields]
+      2. [Component A] calls [Component B] passing [data/contract]
+      3. [Component B] performs [operation], returns [result]
+      4. [Component A] transforms and returns [output] to caller
+
+      **Current capabilities**: [what works today in plain English]
+      **Limitations**: [what is missing, slow, or broken]
+      **Integration boundaries**: [key interfaces between components, their types/shapes]
+
+      **Abstraction state**:
+      - [Component A] → [Component B]: via interface \`RepositoryName\` (loosely coupled)
+      - [Component A] → [PostgreSQL]: direct import of concrete client (tightly coupled)
+      - [Component C] → [S3]: via \`StorageAdapter\` interface (loosely coupled)
+      \`\`\`
+
+   **If no relevant code is found** (the capability is genuinely new / greenfield):
+   - Note this explicitly: "This appears to be a new capability — no existing implementation found"
+   - Skip the model and proceed to clarification
+   - Continue without warning — greenfield is valid
+
+   **If architecture context is missing** from config AND no relevant files are found, note briefly:
+   > "No architecture context configured and no matching code found. Proceeding as greenfield."
+
+3.5. **Present the functional model to the user**
+
+   Show the Functional Model and ask:
+   > "Here is how [area] currently works in this system:
+   > [Functional Model]
+   > Does this match your understanding? Say yes to continue, or correct me."
+
+   Wait for the user's response.
+   - If they confirm: proceed to clarification
+   - If they correct: update the model, confirm the correction, then proceed
+   - Do NOT skip this step — it ensures the AI and user share the same ground truth before planning
+
+4. **Clarification loop — identify all ambiguities about the desired behavior**
+
+   With the Functional Model in hand, identify ALL remaining ambiguities about what the user wants to build. Ask grounded, specific questions based on what was found — not generic ones.
+
+   Ask ALL questions upfront as a numbered list:
+   - **Scope**: does this change modify the existing flow or add alongside it? which components?
+   - **Behavior specifics**: informed by the model (e.g., "I see search currently uses a LIKE query — replace this or add alongside it?")
+   - **Edge cases**: what happens at failure / empty results / boundary conditions?
+   - **Non-goals**: what is explicitly out of scope?
+   - **Constraints**: performance targets, backward compat, API contract changes, migration requirements?
+   - **Extensibility** (only if the Abstraction state identified tight coupling points): for each tightly coupled boundary found, ask:
+     > "I see [Component] directly depends on [concrete infrastructure — e.g., pg.Client, S3 SDK, MailgunClient].
+     > Should we introduce an abstraction here so this can be swapped in the future (e.g., switch databases, swap email providers),
+     > or is this infrastructure a permanent choice for this component?"
+     Do NOT ask this question if all boundaries are already abstract, or if the change is clearly infrastructure-only.
+
+   Wait for answers. At most one follow-up round if answers introduce new ambiguities.
+   Do NOT proceed until zero outstanding questions remain.
+
+   **Guardrail**: if intent is a clear, unambiguous bug fix (e.g., "fix null pointer on line 42 of auth.py"), skip clarification silently and proceed.
+
+4.5. **Checkpoint 1 (CP1) — confirm understanding before any artifact work**
+
+   Synthesise everything into a confirmation summary:
+   > "Here's my understanding before I start planning:
+   >
+   > **Current system**: [one-paragraph summary of the functional model]
+   > **What we're changing**: [concrete description of the new behavior]
+   > **Scope**: [components involved and what role each plays]
+   > **Key decisions**: [answers from the clarification loop]
+   > **Out of scope**: [explicit non-goals]
+   >
+   > Ready to proceed? (yes / tell me what to correct)"
+
+   Do NOT create any artifacts — not even the change directory — until the user confirms this summary.
+
+5. **Create the change directory**
    \`\`\`bash
    openspec new change "<name>"
    \`\`\`
    This creates a scaffolded change at \`openspec/changes/<name>/\` with \`.openspec.yaml\`.
 
-3. **Get the artifact build order**
+6. **Get the artifact build order**
    \`\`\`bash
    openspec status --change "<name>" --json
    \`\`\`
@@ -48,7 +154,15 @@ When ready to implement, run /opsx:apply
    - \`applyRequires\`: array of artifact IDs needed before implementation (e.g., \`["tasks"]\`)
    - \`artifacts\`: list of all artifacts with their status and dependencies
 
-4. **Create artifacts in sequence until apply-ready**
+7. **Choose testing strategy before artifact generation**
+
+   Ask the user whether they want:
+   - **TDD-first (recommended default):** define test scenarios/tasks before implementation
+   - **Test-last:** allowed only with explicit human approval in governed projects
+
+   If unclear, default to TDD-first.
+
+8. **Create artifacts in sequence until apply-ready**
 
    Use the **TodoWrite tool** to track progress through the artifacts.
 
@@ -71,16 +185,71 @@ When ready to implement, run /opsx:apply
       - Apply \`context\` and \`rules\` as constraints - but do NOT copy them into the file
       - Show brief progress: "Created <artifact-id>"
 
-   b. **Continue until all \`applyRequires\` artifacts are complete**
+   b. **After creating proposal.md — validate and checkpoint (CP2)**
+
+      Validation:
+      - Read the written proposal.md
+      - Check that the Affected Components table is populated (not placeholder text)
+      - If \`config.yaml context.architecture\` lists components, verify every one appears in the table
+      - If any component is missing, flag it before proceeding:
+        > "The following components from the project architecture are not accounted for in
+        > Affected Components: [list]. Please update the proposal or confirm they are not in scope."
+
+      Checkpoint 2 (CP2) — pause after proposal:
+      > "**Proposal ready** ✓
+      >
+      > Summary:
+      > - **Goal**: [one sentence from proposal]
+      > - **Affected components**: [list from Affected Components table]
+      > - **Open design questions**: [any open items noted in the proposal, or "none"]
+      >
+      > Shall I continue to specs and design? (yes / request changes)"
+
+      Wait for user confirmation before proceeding to specs/design artifacts.
+
+   c. **After creating spec.md and design.md — checkpoint (CP3)**
+
+      Checkpoint 3 (CP3) — pause after specs and design:
+      > "**Specs and design ready** ✓
+      >
+      > Summary:
+      > - **Scenarios**: [count] scenarios defined across [layer(s)]
+      > - **Design approach**: [one sentence from design.md]
+      > - **Integration contracts**: [key contracts documented, or "none"]
+      >
+      > Shall I continue to tasks? (yes / request changes)"
+
+      Wait for user confirmation before proceeding to tasks.
+
+   d. **After creating tasks.md — validate coverage and checkpoint (CP4)**
+
+      Validation:
+      - Read the proposal's Affected Components table
+      - List all components marked "yes"
+      - Check that each "yes" component has at least one corresponding task group in tasks.md
+      - If any "yes" component has no task group, surface this as a gap:
+        > "These components are marked as needing changes but have no tasks: [list].
+        > Consider adding task groups for them or marking them as out-of-scope in the proposal."
+
+      Checkpoint 4 (CP4) — pause after tasks:
+      > "**Tasks ready** ✓
+      >
+      > Summary:
+      > - **Total tasks**: [count] across [component groups]
+      > - **Coverage**: [confirm all affected components have task groups, or list any gaps]
+      >
+      > All planning artifacts are complete. Say 'start implementing' to begin, or tell me what to adjust."
+
+   e. **Continue until all \`applyRequires\` artifacts are complete**
       - After creating each artifact, re-run \`openspec status --change "<name>" --json\`
       - Check if every artifact ID in \`applyRequires\` has \`status: "done"\` in the artifacts array
       - Stop when all \`applyRequires\` artifacts are done
 
-   c. **If an artifact requires user input** (unclear context):
+   f. **If an artifact requires user input** (unclear context):
       - Use **AskUserQuestion tool** to clarify
       - Then continue with creation
 
-5. **Show final status**
+9. **Show final status**
    \`\`\`bash
    openspec status --change "<name>"
    \`\`\`
@@ -91,7 +260,7 @@ After completing all artifacts, summarize:
 - Change name and location
 - List of artifacts created with brief descriptions
 - What's ready: "All artifacts created! Ready for implementation."
-- Prompt: "Run \`/opsx:apply\` or ask me to implement to start working on the tasks."
+- Prompt: "All artifacts created! Just say 'start implementing' or tell me what to do next."
 
 **Artifact Creation Guidelines**
 
@@ -99,6 +268,9 @@ After completing all artifacts, summarize:
 - The schema defines what each artifact should contain - follow it
 - Read dependency artifacts for context before creating new ones
 - Use \`template\` as the structure for your output file - fill in its sections
+- Use the Functional Model (step 3) to inform all artifact content — it is the ground truth for what exists and what is changing
+- When creating specs for a cross-component change, ensure scenarios span all affected layers
+- Check \`openspec/specs/\` for existing baseline specs — reference them to understand starting state
 - **IMPORTANT**: \`context\` and \`rules\` are constraints for YOU, not content for the file
   - Do NOT copy \`<context>\`, \`<rules>\`, \`<project_context>\` blocks into the artifact
   - These guide what you write, but should never appear in the output
@@ -106,6 +278,10 @@ After completing all artifacts, summarize:
 **Guardrails**
 - Create ALL artifacts needed for implementation (as defined by schema's \`apply.requires\`)
 - Always read dependency artifacts before creating a new one
+- Build the Functional Model BEFORE creating any artifact — never skip it
+- After proposal: validate Affected Components (CP2) and wait for confirmation
+- After specs and design: pause (CP3) and wait for confirmation
+- After tasks: validate coverage (CP4) and wait for confirmation before implementation
 - If context is critically unclear, ask the user - but prefer making reasonable decisions to keep momentum
 - If a change with that name already exists, ask if user wants to continue it or create a new one
 - Verify each artifact file exists after writing before proceeding to next`,
@@ -136,22 +312,96 @@ When ready to implement, run /opsx:apply
 
 **Steps**
 
-1. **If no input provided, ask what they want to build**
+1. **Check if this should resume an active change first**
 
-   Use the **AskUserQuestion tool** (open-ended, no preset options) to ask:
+   If the user asks to continue previous work (or mentions ongoing work):
+   - Run \`openspec list --json\`
+   - If exactly one active change exists, offer to resume it immediately
+   - If multiple active changes exist, use **AskUserQuestion tool** to select one
+   - If no active changes exist, continue with propose flow
+
+2. **Intake — understand what the user wants to build**
+
+   Extract the intent from the command argument. If no argument or description was provided, use the **AskUserQuestion tool** to ask:
    > "What change do you want to work on? Describe what you want to build or fix."
 
-   From their description, derive a kebab-case name (e.g., "add user authentication" → \`add-user-auth\`).
+   From the intent, derive a kebab-case change name (e.g., "add user authentication" → \`add-user-auth\`).
 
-   **IMPORTANT**: Do NOT proceed without understanding what the user wants to build.
+   **IMPORTANT**: Do NOT proceed without a clear intent.
 
-2. **Create the change directory**
+3. **Functional trace — build a model of how this area works today**
+
+   Before asking any questions or creating any artifacts, read the codebase and build a genuine functional model of the system in the relevant area.
+
+   a. **Identify the relevant area** from the intent
+   b. **Trace the end-to-end flow**:
+      - **Entry point**: what API endpoint, CLI command, event, or user action triggers this behavior?
+      - **Data flow**: how does data move through components? what transforms happen?
+      - **Component contracts**: what does each boundary pass and expect?
+      - **Current capabilities**: what can the system do here today?
+      - **Gaps**: what is missing (likely what the change addresses)
+      - **Abstraction audit**: for each boundary, note if the dependency is on a concrete class/SDK/ORM or on an interface/protocol. Flag any place where infrastructure is directly instantiated.
+   c. **Produce a Functional Model**:
+
+      \`\`\`markdown
+      ## How [feature area] currently works
+
+      **Entry point**: [e.g., GET /api/products?q=... handled by ProductController]
+
+      **Flow**:
+      1. [Component A] receives [input], validates [fields]
+      2. [Component A] calls [Component B] passing [data/contract]
+      3. [Component B] performs [operation], returns [result]
+
+      **Current capabilities**: [what works today]
+      **Limitations**: [what is missing]
+      **Integration boundaries**: [key interfaces]
+
+      **Abstraction state**:
+      - [Component A] → [Component B]: via interface \`RepositoryName\` (loosely coupled)
+      - [Component A] → [PostgreSQL]: direct import of concrete client (tightly coupled)
+      \`\`\`
+
+   If no relevant code is found: note greenfield, skip model, proceed.
+
+3.5. **Present the functional model and confirm**
+
+   Show the model and ask:
+   > "Here is how [area] currently works. Does this match your understanding? (yes / correct me)"
+
+   Wait for confirmation or corrections before continuing.
+
+4. **Clarification loop — identify all ambiguities about the desired behavior**
+
+   Ask ALL grounded questions upfront as a numbered list:
+   - Scope, behavior specifics, edge cases, non-goals, constraints (as above)
+   - **Extensibility** (only if Abstraction state shows tight coupling): for each tightly coupled boundary, ask whether to introduce an abstraction or treat the infrastructure as a permanent choice.
+     Do NOT ask if all boundaries are already abstract.
+
+   At most one follow-up round. Do NOT proceed until zero questions remain.
+
+   Guardrail: skip if intent is a clear, unambiguous bug fix.
+
+4.5. **Checkpoint 1 — confirm understanding before any artifact work**
+   > "Here's my understanding:
+   >
+   > **Current system**: [one-paragraph functional summary]
+   > **What we're changing**: [concrete new behavior]
+   > **Scope**: [components involved]
+   > **Key decisions**: [clarification answers]
+   > **Out of scope**: [explicit non-goals]
+   >
+   > Ready to proceed?"
+
+   Do NOT create any artifacts until the user confirms.
+
+5. **Create the change directory**
    \`\`\`bash
    openspec new change "<name>"
    \`\`\`
    This creates a scaffolded change at \`openspec/changes/<name>/\` with \`.openspec.yaml\`.
 
-3. **Get the artifact build order**
+6. **Get the artifact build order**
    \`\`\`bash
    openspec status --change "<name>" --json
    \`\`\`
@@ -159,7 +409,15 @@ When ready to implement, run /opsx:apply
    - \`applyRequires\`: array of artifact IDs needed before implementation (e.g., \`["tasks"]\`)
    - \`artifacts\`: list of all artifacts with their status and dependencies
 
-4. **Create artifacts in sequence until apply-ready**
+7. **Choose testing strategy before artifact generation**
+
+   Ask the user whether they want:
+   - **TDD-first (recommended default):** define test scenarios/tasks before implementation
+   - **Test-last:** allowed only with explicit human approval in governed projects
+
+   If unclear, default to TDD-first.
+
+8. **Create artifacts in sequence until apply-ready**
 
    Use the **TodoWrite tool** to track progress through the artifacts.
 
@@ -182,16 +440,71 @@ When ready to implement, run /opsx:apply
       - Apply \`context\` and \`rules\` as constraints - but do NOT copy them into the file
       - Show brief progress: "Created <artifact-id>"
 
-   b. **Continue until all \`applyRequires\` artifacts are complete**
+   b. **After creating proposal.md — validate and checkpoint (CP2)**
+
+      Validation:
+      - Read the written proposal.md
+      - Check that the Affected Components table is populated (not placeholder text)
+      - If \`config.yaml context.architecture\` lists components, verify every one appears in the table
+      - If any component is missing, flag it before proceeding:
+        > "The following components from the project architecture are not accounted for in
+        > Affected Components: [list]. Please update the proposal or confirm they are not in scope."
+
+      Checkpoint 2 (CP2) — pause after proposal:
+      > "**Proposal ready** ✓
+      >
+      > Summary:
+      > - **Goal**: [one sentence from proposal]
+      > - **Affected components**: [list from Affected Components table]
+      > - **Open design questions**: [any open items, or "none"]
+      >
+      > Shall I continue to specs and design? (yes / request changes)"
+
+      Wait for user confirmation before proceeding to specs/design artifacts.
+
+   c. **After creating spec.md and design.md — checkpoint (CP3)**
+
+      Checkpoint 3 (CP3) — pause after specs and design:
+      > "**Specs and design ready** ✓
+      >
+      > Summary:
+      > - **Scenarios**: [count] scenarios across [layer(s)]
+      > - **Design approach**: [one sentence from design.md]
+      > - **Integration contracts**: [key contracts, or "none"]
+      >
+      > Shall I continue to tasks? (yes / request changes)"
+
+      Wait for user confirmation before proceeding to tasks.
+
+   d. **After creating tasks.md — validate coverage and checkpoint (CP4)**
+
+      Validation:
+      - Read the proposal's Affected Components table
+      - List all components marked "yes"
+      - Check that each "yes" component has at least one corresponding task group in tasks.md
+      - If any "yes" component has no task group, surface this as a gap:
+        > "These components are marked as needing changes but have no tasks: [list].
+        > Consider adding task groups for them or marking them as out-of-scope in the proposal."
+
+      Checkpoint 4 (CP4) — pause after tasks:
+      > "**Tasks ready** ✓
+      >
+      > Summary:
+      > - **Total tasks**: [count] across [component groups]
+      > - **Coverage**: [all affected components covered, or list gaps]
+      >
+      > All planning artifacts are complete. Run \`/opsx:apply\` to start implementing, or tell me what to adjust."
+
+   e. **Continue until all \`applyRequires\` artifacts are complete**
       - After creating each artifact, re-run \`openspec status --change "<name>" --json\`
       - Check if every artifact ID in \`applyRequires\` has \`status: "done"\` in the artifacts array
       - Stop when all \`applyRequires\` artifacts are done
 
-   c. **If an artifact requires user input** (unclear context):
+   f. **If an artifact requires user input** (unclear context):
       - Use **AskUserQuestion tool** to clarify
       - Then continue with creation
 
-5. **Show final status**
+9. **Show final status**
    \`\`\`bash
    openspec status --change "<name>"
    \`\`\`
@@ -210,6 +523,9 @@ After completing all artifacts, summarize:
 - The schema defines what each artifact should contain - follow it
 - Read dependency artifacts for context before creating new ones
 - Use \`template\` as the structure for your output file - fill in its sections
+- Use the Functional Model (step 3) to inform all artifact content — it is the ground truth
+- When creating specs for a cross-component change, ensure scenarios span all affected layers
+- Check \`openspec/specs/\` for existing baseline specs — reference them to understand starting state
 - **IMPORTANT**: \`context\` and \`rules\` are constraints for YOU, not content for the file
   - Do NOT copy \`<context>\`, \`<rules>\`, \`<project_context>\` blocks into the artifact
   - These guide what you write, but should never appear in the output
@@ -217,6 +533,10 @@ After completing all artifacts, summarize:
 **Guardrails**
 - Create ALL artifacts needed for implementation (as defined by schema's \`apply.requires\`)
 - Always read dependency artifacts before creating a new one
+- Build the Functional Model BEFORE creating any artifact — never skip it
+- After proposal: validate Affected Components (CP2) and wait for confirmation
+- After specs and design: pause (CP3) and wait for confirmation
+- After tasks: validate coverage (CP4) and wait for confirmation before implementation
 - If context is critically unclear, ask the user - but prefer making reasonable decisions to keep momentum
 - If a change with that name already exists, ask if user wants to continue it or create a new one
 - Verify each artifact file exists after writing before proceeding to next`

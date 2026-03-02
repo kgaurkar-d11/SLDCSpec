@@ -23,7 +23,7 @@ export function getApplyChangeSkillTemplate(): SkillTemplate {
    - Auto-select if only one active change exists
    - If ambiguous, run \`openspec list --json\` to get available changes and use the **AskUserQuestion tool** to let the user select
 
-   Always announce: "Using change: <name>" and how to override (e.g., \`/opsx:apply <other>\`).
+   Always announce: "Using change: <name>". If you want to switch to a different change, just tell me.
 
 2. **Check status to understand the schema**
    \`\`\`bash
@@ -46,9 +46,34 @@ export function getApplyChangeSkillTemplate(): SkillTemplate {
    - Dynamic instruction based on current state
 
    **Handle states:**
-   - If \`state: "blocked"\` (missing artifacts): show message, suggest using openspec-continue-change
+   - If \`state: "blocked"\` (missing artifacts or required human approvals): show message and stop
    - If \`state: "all_done"\`: congratulate, suggest archive
-   - Otherwise: proceed to implementation
+   - Otherwise: proceed to pre-apply coherence check
+
+3.5. **Pre-apply coherence check**
+
+   Before implementing any tasks, verify the implementation plan is coherent with the proposal:
+
+   a. Read \`proposal.md\` and extract the Affected Components table
+      - Collect all components marked "yes" (changes needed)
+   b. Read \`tasks.md\` and identify task group headings (## lines)
+   c. For each "yes" component, check if a corresponding task group exists
+
+   **If gaps found**, surface them clearly using **AskUserQuestion tool**:
+   > "These components are marked as needing changes in the proposal but have no tasks:
+   > [list of components]
+   >
+   > Options:
+   > 1. Add tasks for missing components before implementing
+   > 2. Mark them as out-of-scope in the proposal and proceed
+   > 3. Proceed anyway (acknowledge the gap)"
+
+   **If all tasks target a single component** but the proposal lists multiple "yes" components,
+   warn explicitly:
+   > "All tasks are scoped to one component, but the proposal marks [N] components as needing
+   > changes. This may indicate incomplete task coverage."
+
+   If no Affected Components table is present (older proposals), skip this check and proceed.
 
 4. **Read context files**
 
@@ -71,6 +96,7 @@ export function getApplyChangeSkillTemplate(): SkillTemplate {
    - Show which task is being worked on
    - Make the code changes required
    - Keep changes minimal and focused
+   - Follow TDD-first execution unless user explicitly chose test-last
    - Mark task complete in the tasks file: \`- [ ]\` → \`- [x]\`
    - Continue to next task
 
@@ -116,7 +142,7 @@ Working on task 4/7: <task description>
 - [x] Task 2
 ...
 
-All tasks complete! Ready to archive this change.
+All tasks complete! Want me to archive this change?
 \`\`\`
 
 **Output On Pause (Issue Encountered)**
@@ -203,9 +229,34 @@ export function getOpsxApplyCommandTemplate(): CommandTemplate {
    - Dynamic instruction based on current state
 
    **Handle states:**
-   - If \`state: "blocked"\` (missing artifacts): show message, suggest using \`/opsx:continue\`
+   - If \`state: "blocked"\` (missing artifacts or required human approvals): show message and stop
    - If \`state: "all_done"\`: congratulate, suggest archive
-   - Otherwise: proceed to implementation
+   - Otherwise: proceed to pre-apply coherence check
+
+3.5. **Pre-apply coherence check**
+
+   Before implementing any tasks, verify the implementation plan is coherent with the proposal:
+
+   a. Read \`proposal.md\` and extract the Affected Components table
+      - Collect all components marked "yes" (changes needed)
+   b. Read \`tasks.md\` and identify task group headings (## lines)
+   c. For each "yes" component, check if a corresponding task group exists
+
+   **If gaps found**, surface them clearly using **AskUserQuestion tool**:
+   > "These components are marked as needing changes in the proposal but have no tasks:
+   > [list of components]
+   >
+   > Options:
+   > 1. Add tasks for missing components before implementing
+   > 2. Mark them as out-of-scope in the proposal and proceed
+   > 3. Proceed anyway (acknowledge the gap)"
+
+   **If all tasks target a single component** but the proposal lists multiple "yes" components,
+   warn explicitly:
+   > "All tasks are scoped to one component, but the proposal marks [N] components as needing
+   > changes. This may indicate incomplete task coverage."
+
+   If no Affected Components table is present (older proposals), skip this check and proceed.
 
 4. **Read context files**
 
@@ -228,6 +279,7 @@ export function getOpsxApplyCommandTemplate(): CommandTemplate {
    - Show which task is being worked on
    - Make the code changes required
    - Keep changes minimal and focused
+   - Follow TDD-first execution unless user explicitly chose test-last
    - Mark task complete in the tasks file: \`- [ ]\` → \`- [x]\`
    - Continue to next task
 

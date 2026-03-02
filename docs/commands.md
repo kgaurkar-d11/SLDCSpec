@@ -4,6 +4,11 @@ This is the reference for OpenSpec's slash commands. These commands are invoked 
 
 For workflow patterns and when to use each command, see [Workflows](workflows.md). For CLI commands, see [CLI](cli.md).
 
+> **Note:** Most users don't need to run these commands directly. After
+> `openspec init` and `openspec update`, the assistant handles workflow
+> progression automatically through natural chat. These commands exist as
+> an explicit alternative for power users or automation.
+
 ## Quick Reference
 
 ### Default Quick Path (`core` profile)
@@ -657,6 +662,10 @@ The command couldn't identify which change to work on.
 - Check that the change folder exists: `openspec list`
 - Verify you're in the right project directory
 
+If `--change` is omitted in CLI workflow commands:
+- when exactly one active change exists, OpenSpec auto-selects it;
+- when multiple changes exist, OpenSpec asks you to choose.
+
 ### "No artifacts ready"
 
 All artifacts are either complete or blocked by missing dependencies.
@@ -694,6 +703,7 @@ The AI creates incomplete or incorrect artifacts.
 - Add per-artifact rules for specific guidance
 - Provide more detail in your change description
 - Use `/opsx:continue` instead of `/opsx:ff` for more control
+- If governance approvals are enabled, create required approval files before continuing (for example before `apply` or `archive`)
 
 ---
 

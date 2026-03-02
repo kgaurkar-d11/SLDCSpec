@@ -15,6 +15,11 @@ artifacts:
       - **Capabilities**: Identify which specs will be created or modified:
         - **New Capabilities**: List capabilities being introduced. Each becomes a new `specs/<name>/spec.md`. Use kebab-case names (e.g., `user-auth`, `data-export`).
         - **Modified Capabilities**: List existing capabilities whose REQUIREMENTS are changing. Only include if spec-level behavior changes (not just implementation details). Each needs a delta spec file. Check `openspec/specs/` for existing spec names. Leave empty if no requirement changes.
+      - **Affected Components**: REQUIRED for any change touching more than one component.
+        - If `config.yaml` defines an `architecture` section, EVERY component listed there MUST appear in this table with an explicit yes/no decision.
+        - For each component marked **yes**: include a brief summary of what kind of changes are needed (API contract, data model, business logic, configuration, etc.).
+        - For each component marked **no**: include a brief rationale (e.g., "chart-only execution; no API surface change required").
+        - WARNING: If you omit a component that should have changes, downstream tasks will silently miss it. Be exhaustive.
       - **Impact**: Affected code, APIs, dependencies, or systems.
 
       IMPORTANT: The Capabilities section is critical. It creates the contract between
@@ -78,6 +83,17 @@ artifacts:
       **Migration**: Use new export endpoint at /api/v2/export
       ```
 
+      Cross-component scenario coverage:
+      - Scenarios MUST collectively span all layers of the system marked "changes needed"
+        in the proposal's Affected Components table.
+      - When a change is cross-cutting, organize scenarios by layer:
+        `#### Scenario (API layer): ...`, `#### Scenario (service layer): ...`,
+        `#### Scenario (chart layer): ...`
+      - If the proposal's Affected Components includes more than one "yes" component,
+        at least one scenario MUST test behavior at each affected component's boundary.
+      - WARNING: If all scenarios for a cross-component change are scoped to a single layer,
+        flag this as a quality concern before proceeding.
+
       Specs should be testable - each scenario is a potential test case.
     requires:
       - proposal
@@ -100,13 +116,35 @@ artifacts:
       - **Goals / Non-Goals**: What this design achieves and explicitly excludes
       - **Decisions**: Key technical choices with rationale (why X over Y?). Include alternatives considered for each decision.
       - **Risks / Trade-offs**: Known limitations, things that could go wrong. Format: [Risk] → Mitigation
+      - **Integration Contracts**: REQUIRED for any change that affects more than one component.
+        For each component-to-component boundary in scope, document:
+        (a) what the caller sends, (b) what the receiver expects, and (c) what new fields/parameters
+        are added by this change. Walk the call chain identified in the Functional Model to populate
+        this — every boundary where data crosses a service or layer boundary needs an entry.
+      - **Interface Definitions**: For every component boundary in scope, define the abstraction contract
+        (interface/protocol/port) that callers depend on — not the implementation behind it.
+        For each interface: its purpose, method signatures with input/output types, which concrete
+        adapter(s) implement it, and which components consume it.
+        If the interface already exists in the codebase, document it. If introducing a new one, define
+        it here before any implementation tasks are written.
+        Apply these patterns where appropriate — do NOT apply dogmatically:
+        (a) Repository pattern for data access boundaries (isolates persistence technology),
+        (b) Port/Adapter (hexagonal) for infrastructure boundaries — DB, messaging, storage, HTTP clients,
+        (c) Strategy pattern when behavior must be selectable or swappable at runtime or config time,
+        (d) Dependency injection — components receive interfaces via constructor/config, never instantiate infrastructure directly.
+        If a boundary is simple and genuinely unlikely to change, a direct dependency is fine — document
+        the decision and its rationale explicitly.
+      - **Extension Points**: Where future changes can plug in without modifying existing code.
+        For each: what can be swapped or added, and what contract a new implementation must satisfy.
+        Omit if no meaningful extension points exist for this change.
       - **Migration Plan**: Steps to deploy, rollback strategy (if applicable)
       - **Open Questions**: Outstanding decisions or unknowns to resolve
 
       Focus on architecture and approach, not line-by-line implementation.
       Reference the proposal for motivation and specs for requirements.
 
-      Good design docs explain the "why" behind technical decisions.
+      Good design docs explain the "why" behind technical decisions — including why an abstraction
+      was or was not introduced at each boundary.
     requires:
       - proposal
 
@@ -125,18 +163,43 @@ artifacts:
       - Each task MUST be a checkbox: `- [ ] X.Y Task description`
       - Tasks should be small enough to complete in one session
       - Order tasks by dependency (what must be done first?)
+      - When the design defines interfaces or abstractions, order tasks within each component group as:
+        (1) define the interface/contract, (2) implement the concrete adapter, (3) wire via injection or config.
+        This ensures the contract is visible and reviewable before any implementation begins.
 
-      Example:
+      Component coverage (REQUIRED for multi-component changes):
+      - When the proposal's Affected Components table lists more than one "yes" component,
+        EVERY such component MUST appear as its own task group (## heading).
+      - Use the format: `## N. Component: <component-name>` as the heading.
+      - A change that only generates tasks for one component while the proposal lists
+        multiple "yes" components is INCOMPLETE. Review the Affected Components table
+        before finalizing.
+
+      External components (cross-repo):
+      - If a component is marked `external: true` in `config.yaml context.architecture`,
+        it lives in a separate repository and cannot be implemented here.
+      - Still give it a task group, but prefix each task with `[EXTERNAL]` to make it
+        a cross-repo stub documenting what the other repo needs to do:
+        ```
+        ## 3. Component: ml-serve-app (external: github.com/org/ml-serve-app)
+
+        > Cross-repo stub: Changes needed in external repository.
+
+        - [ ] 3.1 [EXTERNAL] Update DTO to include new_field
+        - [ ] 3.2 [EXTERNAL] Add validation in deployment_service.py
+        ```
+
+      Example (multi-component change):
       ```
-      ## 1. Setup
+      ## 1. Component: ml-serve-app
 
-      - [ ] 1.1 Create new module structure
-      - [ ] 1.2 Add dependencies to package.json
+      - [ ] 1.1 Update DTO to include new_field
+      - [ ] 1.2 Add validation in deployment_service.py
 
-      ## 2. Core Implementation
+      ## 2. Component: darwin-cluster-manager
 
-      - [ ] 2.1 Implement data export function
-      - [ ] 2.2 Add CSV formatting utilities
+      - [ ] 2.1 Add template parameter to chart values
+      - [ ] 2.2 Update values schema
       ```
 
       Reference specs for what needs to be built, design for how to build it.

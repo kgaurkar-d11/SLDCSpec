@@ -9,6 +9,7 @@ import {
   writeUpdatedSpec,
   type SpecUpdate,
 } from './specs-apply.js';
+import { getGovernanceConfig, readProjectConfig } from './project-config.js';
 
 /**
  * Recursively copy a directory. Used when fs.rename fails (e.g. EPERM on Windows).
@@ -75,6 +76,7 @@ export class ArchiveCommand {
     }
 
     const changeDir = path.join(changesDir, changeName);
+    const governance = getGovernanceConfig(readProjectConfig(targetPath));
 
     // Verify change exists
     try {
@@ -84,6 +86,36 @@ export class ArchiveCommand {
       }
     } catch {
       throw new Error(`Change '${changeName}' not found.`);
+    }
+
+    // Hard governance gates for archive (optional, config-driven)
+    const missingArchiveApprovals: string[] = [];
+    const checkApproval = async (enabled: boolean, relPath: string, label: string): Promise<void> => {
+      if (!enabled) return;
+      const filePath = path.join(changeDir, relPath);
+      try {
+        await fs.access(filePath);
+      } catch {
+        missingArchiveApprovals.push(`${label} (${relPath})`);
+      }
+    };
+    await checkApproval(
+      governance.stageApprovals.beforeArchive,
+      governance.approvalFiles.beforeArchive,
+      'beforeArchive approval'
+    );
+    await checkApproval(
+      governance.stageApprovals.deployChecklist,
+      governance.approvalFiles.deployChecklist,
+      'deployChecklist approval'
+    );
+    if (missingArchiveApprovals.length > 0) {
+      console.log('Archive blocked by missing required human approvals:');
+      for (const entry of missingArchiveApprovals) {
+        console.log(`  - ${entry}`);
+      }
+      console.log('Create the required approval files in this change and retry.');
+      return;
     }
 
     const skipValidation = options.validate === false || options.noValidate === true;

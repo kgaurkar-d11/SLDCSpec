@@ -3,9 +3,15 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import {
+  DEFAULT_GOVERNANCE,
+  getGovernanceConfig,
   readProjectConfig,
   validateConfigRules,
   suggestSchemas,
+  serializeContextForInstructions,
+  getArchitectureComponents,
+  getAdvisoryRules,
+  getStructuralRules,
 } from '../../src/core/project-config.js';
 
 describe('project-config', () => {
@@ -24,6 +30,59 @@ describe('project-config', () => {
 
   describe('readProjectConfig', () => {
     describe('resilient parsing', () => {
+      it('should parse governance config with testing and approval gates', () => {
+        const configDir = path.join(tempDir, 'openspec');
+        fs.mkdirSync(configDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(configDir, 'config.yaml'),
+          `schema: spec-driven
+governance:
+  proposeByDefault: true
+  resumeInNewChat: auto-if-single
+  testingStrategy:
+    default: tdd
+    requireApprovalForTestLast: true
+  stageApprovals:
+    requirements: true
+    beforeApply: true
+  approvalFiles:
+    requirements: approvals/req-approved.md
+`
+        );
+
+        const config = readProjectConfig(tempDir);
+        expect(config?.governance?.proposeByDefault).toBe(true);
+        expect(config?.governance?.resumeInNewChat).toBe('auto-if-single');
+        expect(config?.governance?.testingStrategy?.default).toBe('tdd');
+        expect(config?.governance?.stageApprovals?.requirements).toBe(true);
+        expect(config?.governance?.approvalFiles?.requirements).toBe(
+          'approvals/req-approved.md'
+        );
+      });
+
+      it('should warn and keep valid governance fields when some are invalid', () => {
+        const configDir = path.join(tempDir, 'openspec');
+        fs.mkdirSync(configDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(configDir, 'config.yaml'),
+          `schema: spec-driven
+governance:
+  resumeInNewChat: sometime
+  stageApprovals:
+    beforeApply: true
+    beforeArchive: "yes"
+`
+        );
+
+        const config = readProjectConfig(tempDir);
+        expect(config?.governance?.stageApprovals?.beforeApply).toBe(true);
+        expect(config?.governance?.resumeInNewChat).toBeUndefined();
+        expect(config?.governance?.stageApprovals?.beforeArchive).toBeUndefined();
+        expect(consoleWarnSpy).toHaveBeenCalledWith(
+          expect.stringContaining("Invalid 'governance.resumeInNewChat'")
+        );
+      });
+
       it('should parse complete valid config', () => {
         const configDir = path.join(tempDir, 'openspec');
         fs.mkdirSync(configDir, { recursive: true });
@@ -482,6 +541,314 @@ rules:
     });
   });
 
+  describe('structured context', () => {
+    describe('readProjectConfig with structured context', () => {
+      it('should parse structured context with description and architecture', () => {
+        const configDir = path.join(tempDir, 'openspec');
+        fs.mkdirSync(configDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(configDir, 'config.yaml'),
+          `schema: spec-driven
+context:
+  description: |
+    Tech stack: Python, FastAPI
+    Domain: ML serving
+  architecture:
+    - name: ml-serve-app
+      role: API control plane
+      type: service
+      dependencies:
+        - darwin-cluster-manager
+    - name: darwin-cluster-manager
+      role: Helm chart orchestration
+      type: service
+`
+        );
+
+        const config = readProjectConfig(tempDir);
+        expect(config?.schema).toBe('spec-driven');
+        expect(typeof config?.context).toBe('object');
+        const ctx = config?.context as { description?: string; architecture?: unknown[] };
+        expect(ctx.description).toContain('Tech stack: Python');
+        expect(ctx.architecture).toHaveLength(2);
+        expect((ctx.architecture as Array<{ name: string }>)[0].name).toBe('ml-serve-app');
+      });
+
+      it('should parse structured context with architecture only (no description)', () => {
+        const configDir = path.join(tempDir, 'openspec');
+        fs.mkdirSync(configDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(configDir, 'config.yaml'),
+          `schema: spec-driven
+context:
+  architecture:
+    - name: frontend
+      role: React SPA
+`
+        );
+
+        const config = readProjectConfig(tempDir);
+        const ctx = config?.context as { architecture?: unknown[] };
+        expect(ctx.architecture).toHaveLength(1);
+        expect(consoleWarnSpy).not.toHaveBeenCalled();
+      });
+
+      it('should still parse plain string context (backward compatibility)', () => {
+        const configDir = path.join(tempDir, 'openspec');
+        fs.mkdirSync(configDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(configDir, 'config.yaml'),
+          `schema: spec-driven
+context: "Tech stack: TypeScript, Node.js"
+`
+        );
+
+        const config = readProjectConfig(tempDir);
+        expect(config?.context).toBe('Tech stack: TypeScript, Node.js');
+        expect(consoleWarnSpy).not.toHaveBeenCalled();
+      });
+
+      it('should warn and skip context when context is a number (invalid)', () => {
+        const configDir = path.join(tempDir, 'openspec');
+        fs.mkdirSync(configDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(configDir, 'config.yaml'),
+          `schema: spec-driven\ncontext: 123\n`
+        );
+
+        const config = readProjectConfig(tempDir);
+        expect(config?.context).toBeUndefined();
+        expect(consoleWarnSpy).toHaveBeenCalledWith(
+          expect.stringContaining("Invalid 'context' field")
+        );
+      });
+    });
+
+    describe('serializeContextForInstructions', () => {
+      it('should return undefined for undefined context', () => {
+        expect(serializeContextForInstructions(undefined)).toBeUndefined();
+      });
+
+      it('should return plain string unchanged', () => {
+        expect(serializeContextForInstructions('Tech stack: Node.js')).toBe('Tech stack: Node.js');
+      });
+
+      it('should return undefined for empty string', () => {
+        expect(serializeContextForInstructions('')).toBeUndefined();
+      });
+
+      it('should serialize structured context with description and architecture', () => {
+        const result = serializeContextForInstructions({
+          description: 'Tech stack: Python, FastAPI',
+          architecture: [
+            { name: 'ml-serve-app', role: 'API control plane', type: 'service', dependencies: ['dcm'] },
+            { name: 'dcm', role: 'Helm orchestration', type: 'service' },
+          ],
+        });
+        expect(result).toContain('Tech stack: Python, FastAPI');
+        expect(result).toContain('Architecture topology:');
+        expect(result).toContain('- ml-serve-app [service]: API control plane');
+        expect(result).toContain('depends on: dcm');
+        expect(result).toContain('- dcm [service]: Helm orchestration');
+      });
+
+      it('should serialize structured context with architecture only', () => {
+        const result = serializeContextForInstructions({
+          architecture: [
+            { name: 'frontend', role: 'React SPA' },
+          ],
+        });
+        expect(result).toContain('Architecture topology:');
+        expect(result).toContain('- frontend: React SPA');
+        expect(result).not.toContain('[undefined]');
+      });
+
+      it('should return undefined for empty structured context', () => {
+        expect(serializeContextForInstructions({})).toBeUndefined();
+      });
+    });
+
+    describe('getArchitectureComponents', () => {
+      it('should return empty array for null config', () => {
+        expect(getArchitectureComponents(null)).toEqual([]);
+      });
+
+      it('should return empty array for string context', () => {
+        expect(getArchitectureComponents({ schema: 'spec-driven', context: 'plain string' })).toEqual([]);
+      });
+
+      it('should return components from structured context', () => {
+        const components = getArchitectureComponents({
+          schema: 'spec-driven',
+          context: {
+            architecture: [
+              { name: 'svc-a', role: 'Service A' },
+              { name: 'svc-b', role: 'Service B' },
+            ],
+          },
+        });
+        expect(components).toHaveLength(2);
+        expect(components[0].name).toBe('svc-a');
+      });
+
+      it('should return empty array when architecture is not set', () => {
+        expect(getArchitectureComponents({ schema: 'spec-driven', context: { description: 'hi' } })).toEqual([]);
+      });
+    });
+  });
+
+  describe('typed rules (advisory vs structural)', () => {
+    describe('readProjectConfig with typed rules', () => {
+      it('should parse mixed array of bare strings and typed objects', () => {
+        const configDir = path.join(tempDir, 'openspec');
+        fs.mkdirSync(configDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(configDir, 'config.yaml'),
+          `schema: spec-driven
+rules:
+  proposal:
+    - Keep proposals under 500 words
+    - text: "Must include Affected Components section"
+      type: structural
+  tasks:
+    - text: "Every yes-component must have a task group"
+      type: structural
+`
+        );
+
+        const config = readProjectConfig(tempDir);
+        expect(config?.rules?.proposal).toHaveLength(2);
+        expect(config?.rules?.proposal?.[0]).toBe('Keep proposals under 500 words');
+        expect(config?.rules?.proposal?.[1]).toEqual({ text: 'Must include Affected Components section', type: 'structural' });
+        expect(config?.rules?.tasks?.[0]).toEqual({ text: 'Every yes-component must have a task group', type: 'structural' });
+        expect(consoleWarnSpy).not.toHaveBeenCalled();
+      });
+
+      it('should still parse plain string arrays (backward compatibility)', () => {
+        const configDir = path.join(tempDir, 'openspec');
+        fs.mkdirSync(configDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(configDir, 'config.yaml'),
+          `schema: spec-driven
+rules:
+  proposal:
+    - Keep proposals short
+    - Always include rollback plan
+`
+        );
+
+        const config = readProjectConfig(tempDir);
+        expect(config?.rules?.proposal).toEqual(['Keep proposals short', 'Always include rollback plan']);
+        expect(consoleWarnSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('getAdvisoryRules', () => {
+      it('should return undefined for null config', () => {
+        expect(getAdvisoryRules(null, 'proposal')).toBeUndefined();
+      });
+
+      it('should return bare strings as advisory', () => {
+        const config = { schema: 'spec-driven', rules: { proposal: ['rule one', 'rule two'] as any } };
+        expect(getAdvisoryRules(config, 'proposal')).toEqual(['rule one', 'rule two']);
+      });
+
+      it('should return advisory typed objects as strings', () => {
+        const config = {
+          schema: 'spec-driven',
+          rules: {
+            proposal: [
+              'bare string',
+              { text: 'advisory rule', type: 'advisory' as const },
+              { text: 'structural rule', type: 'structural' as const },
+            ],
+          },
+        };
+        const result = getAdvisoryRules(config, 'proposal');
+        expect(result).toEqual(['bare string', 'advisory rule']);
+      });
+
+      it('should return undefined when no advisory rules exist', () => {
+        const config = {
+          schema: 'spec-driven',
+          rules: {
+            proposal: [{ text: 'structural only', type: 'structural' as const }],
+          },
+        };
+        expect(getAdvisoryRules(config, 'proposal')).toBeUndefined();
+      });
+    });
+
+    describe('getStructuralRules', () => {
+      it('should return undefined for null config', () => {
+        expect(getStructuralRules(null, 'proposal')).toBeUndefined();
+      });
+
+      it('should return only structural typed objects', () => {
+        const config = {
+          schema: 'spec-driven',
+          rules: {
+            proposal: [
+              'bare string advisory',
+              { text: 'advisory rule', type: 'advisory' as const },
+              { text: 'structural rule', type: 'structural' as const },
+            ],
+          },
+        };
+        expect(getStructuralRules(config, 'proposal')).toEqual(['structural rule']);
+      });
+
+      it('should return undefined when no structural rules exist', () => {
+        const config = { schema: 'spec-driven', rules: { proposal: ['just a hint'] as any } };
+        expect(getStructuralRules(config, 'proposal')).toBeUndefined();
+      });
+    });
+  });
+
+  describe('multi-repo / external component support', () => {
+    it('should parse architecture components with path (monorepo)', () => {
+      const configDir = path.join(tempDir, 'openspec');
+      fs.mkdirSync(configDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(configDir, 'config.yaml'),
+        `schema: spec-driven
+context:
+  architecture:
+    - name: dcm
+      role: Helm chart orchestration
+      path: ./charts/darwin-cluster-manager
+    - name: ml-serve-app
+      role: API control plane
+      external: true
+      repo: https://github.com/org/ml-serve-app
+`
+      );
+
+      const config = readProjectConfig(tempDir);
+      const components = getArchitectureComponents(config);
+      expect(components).toHaveLength(2);
+      expect(components[0].path).toBe('./charts/darwin-cluster-manager');
+      expect(components[0].external).toBeUndefined();
+      expect(components[1].external).toBe(true);
+      expect(components[1].repo).toBe('https://github.com/org/ml-serve-app');
+      expect(components[1].path).toBeUndefined();
+      expect(consoleWarnSpy).not.toHaveBeenCalled();
+    });
+
+    it('should serialize external components with [EXTERNAL] tag in instructions', () => {
+      const result = serializeContextForInstructions({
+        architecture: [
+          { name: 'dcm', role: 'Helm orchestration', type: 'service', path: './charts/dcm' },
+          { name: 'ml-serve', role: 'API control plane', external: true, repo: 'github.com/org/ml-serve' },
+        ],
+      });
+      expect(result).toContain('- dcm [service]: Helm orchestration');
+      expect(result).toContain('path: ./charts/dcm');
+      expect(result).toContain('- ml-serve [EXTERNAL]: API control plane');
+      expect(result).toContain('repo: github.com/org/ml-serve');
+    });
+  });
+
   describe('validateConfigRules', () => {
     it('should return no warnings for valid artifact IDs', () => {
       const rules = {
@@ -605,6 +972,27 @@ rules:
       // 'abcdefghijk' has large Levenshtein distance from all schemas
       expect(message).not.toContain('Did you mean');
       expect(message).toContain('Available schemas:');
+    });
+  });
+
+  describe('getGovernanceConfig', () => {
+    it('should provide defaults when config is missing', () => {
+      const governance = getGovernanceConfig(null);
+      expect(governance).toEqual(DEFAULT_GOVERNANCE);
+    });
+
+    it('should merge defaults with configured overrides', () => {
+      const governance = getGovernanceConfig({
+        schema: 'spec-driven',
+        governance: {
+          resumeInNewChat: 'always-ask',
+          stageApprovals: { beforeApply: true },
+        },
+      });
+      expect(governance.resumeInNewChat).toBe('always-ask');
+      expect(governance.stageApprovals.beforeApply).toBe(true);
+      expect(governance.stageApprovals.beforeArchive).toBe(false);
+      expect(governance.testingStrategy.default).toBe('tdd');
     });
   });
 });

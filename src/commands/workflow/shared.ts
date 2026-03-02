@@ -9,6 +9,7 @@ import chalk from 'chalk';
 import path from 'path';
 import * as fs from 'fs';
 import { getSchemaDir, listSchemas } from '../../core/artifact-graph/index.js';
+import { getGovernanceConfig, readProjectConfig } from '../../core/project-config.js';
 import { validateChangeName } from '../../utils/change-utils.js';
 
 // -----------------------------------------------------------------------------
@@ -34,6 +35,7 @@ export interface ApplyInstructions {
   tasks: TaskItem[];
   state: 'blocked' | 'all_done' | 'ready';
   missingArtifacts?: string[];
+  missingApprovals?: string[];
   instruction: string;
 }
 
@@ -112,6 +114,10 @@ export async function validateChangeExists(
     const available = await getAvailableChanges();
     if (available.length === 0) {
       throw new Error('No changes found. Create one with: openspec new change <name>');
+    }
+    const governance = getGovernanceConfig(readProjectConfig(projectRoot));
+    if (governance.resumeInNewChat === 'auto-if-single' && available.length === 1) {
+      return available[0];
     }
     throw new Error(
       `Missing required option --change. Available changes:\n  ${available.join('\n  ')}`

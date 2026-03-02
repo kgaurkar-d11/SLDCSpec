@@ -75,6 +75,13 @@ describe('InitCommand', () => {
 
       const content = await fs.readFile(configPath, 'utf-8');
       expect(content).toContain('schema: spec-driven');
+      expect(content).toContain('governance:');
+      expect(content).toContain('proposeByDefault: true');
+      expect(content).toContain('resumeInNewChat: auto-if-single');
+      expect(content).toContain('testingStrategy:');
+      expect(content).toContain('default: tdd');
+      expect(content).toContain('stageApprovals:');
+      expect(content).toContain('approvalFiles:');
     });
 
     it('should create core profile skills for Claude Code by default', async () => {

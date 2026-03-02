@@ -6,6 +6,7 @@
 
 export type { SkillTemplate, CommandTemplate } from './types.js';
 
+export { getDefaultEntrySkillTemplate } from './workflows/default-entry.js';
 export { getExploreSkillTemplate, getOpsxExploreCommandTemplate } from './workflows/explore.js';
 export { getNewChangeSkillTemplate, getOpsxNewCommandTemplate } from './workflows/new-change.js';
 export { getContinueChangeSkillTemplate, getOpsxContinueCommandTemplate } from './workflows/continue-change.js';
@@ -17,4 +18,5 @@ export { getBulkArchiveChangeSkillTemplate, getOpsxBulkArchiveCommandTemplate } 
 export { getVerifyChangeSkillTemplate, getOpsxVerifyCommandTemplate } from './workflows/verify-change.js';
 export { getOnboardSkillTemplate, getOpsxOnboardCommandTemplate } from './workflows/onboard.js';
 export { getOpsxProposeSkillTemplate, getOpsxProposeCommandTemplate } from './workflows/propose.js';
+export { getReverseSpecSkillTemplate, getOpsxReverseSpecCommandTemplate } from './workflows/reverse-spec.js';
 export { getFeedbackSkillTemplate } from './workflows/feedback.js';

@@ -276,6 +276,35 @@ New feature description.
       ).rejects.toThrow(`Archive '${date}-${changeName}' already exists.`);
     });
 
+    it('should block archive when governance approval files are missing', async () => {
+      const changeName = 'governed-archive';
+      const changeDir = path.join(tempDir, 'openspec', 'changes', changeName);
+      await fs.mkdir(changeDir, { recursive: true });
+      await fs.writeFile(
+        path.join(tempDir, 'openspec', 'config.yaml'),
+        `schema: spec-driven
+governance:
+  stageApprovals:
+    beforeArchive: true
+    deployChecklist: true
+  approvalFiles:
+    beforeArchive: approvals/before-archive-approved.md
+    deployChecklist: approvals/deploy-checklist-approved.md
+`
+      );
+
+      await archiveCommand.execute(changeName, { yes: true });
+
+      expect(console.log).toHaveBeenCalledWith(
+        'Archive blocked by missing required human approvals:'
+      );
+      // Still active (not archived)
+      await expect(fs.access(changeDir)).resolves.not.toThrow();
+      const archiveDir = path.join(tempDir, 'openspec', 'changes', 'archive');
+      const archives = await fs.readdir(archiveDir);
+      expect(archives.some((a) => a.includes(changeName))).toBe(false);
+    });
+
     it('should handle changes without tasks.md', async () => {
       const changeName = 'no-tasks-feature';
       const changeDir = path.join(tempDir, 'openspec', 'changes', changeName);
