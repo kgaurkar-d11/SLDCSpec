@@ -131,14 +131,24 @@ describe('artifact-workflow CLI commands', () => {
       expect(result.stdout).toContain('All artifacts complete!');
     });
 
-    it('errors when --change is missing and lists available changes', async () => {
+    it('auto-selects the only active change when --change is missing', async () => {
       await createTestChange('some-change');
+
+      const result = await runCLI(['status'], { cwd: tempDir });
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('some-change');
+    });
+
+    it('errors when --change is missing and multiple changes exist', async () => {
+      await createTestChange('change-a');
+      await createTestChange('change-b');
 
       const result = await runCLI(['status'], { cwd: tempDir });
       expect(result.exitCode).toBe(1);
       const output = getOutput(result);
       expect(output).toContain('Missing required option --change');
-      expect(output).toContain('some-change');
+      expect(output).toContain('change-a');
+      expect(output).toContain('change-b');
     });
 
     it('errors for unknown change name and lists available changes', async () => {
@@ -269,6 +279,27 @@ describe('artifact-workflow CLI commands', () => {
       expect(output).toContain("Artifact 'unknown-artifact' not found");
       expect(output).toContain('Valid artifacts');
     });
+
+    it('blocks artifact generation when governance approval is required', async () => {
+      await fs.writeFile(
+        path.join(tempDir, 'openspec', 'config.yaml'),
+        `schema: spec-driven
+governance:
+  stageApprovals:
+    requirements: true
+  approvalFiles:
+    requirements: approvals/requirements-approved.md
+`
+      );
+      await createTestChange('governed-change', ['proposal']);
+
+      const result = await runCLI(['instructions', 'design', '--change', 'governed-change'], {
+        cwd: tempDir,
+      });
+      expect(result.exitCode).toBe(1);
+      expect(getOutput(result)).toContain('Artifact generation blocked by missing required human approvals');
+      expect(getOutput(result)).toContain('approvals/requirements-approved.md');
+    });
   });
 
   describe('templates command', () => {
@@ -379,6 +410,31 @@ describe('artifact-workflow CLI commands', () => {
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('Blocked');
       expect(result.stdout).toContain('Missing artifacts: tasks');
+    });
+
+    it('shows blocked state when required approvals are missing', async () => {
+      await fs.writeFile(
+        path.join(tempDir, 'openspec', 'config.yaml'),
+        `schema: spec-driven
+governance:
+  stageApprovals:
+    beforeApply: true
+  approvalFiles:
+    beforeApply: approvals/before-apply-approved.md
+`
+      );
+      await createTestChange('blocked-approval-apply', ['proposal', 'design', 'specs', 'tasks']);
+
+      const result = await runCLI(
+        ['instructions', 'apply', '--change', 'blocked-approval-apply', '--json'],
+        { cwd: tempDir }
+      );
+      expect(result.exitCode).toBe(0);
+      const json = JSON.parse(result.stdout);
+      expect(json.state).toBe('blocked');
+      expect(json.missingApprovals).toContain(
+        'beforeApply approval (approvals/before-apply-approved.md)'
+      );
     });
 
     it('outputs JSON for apply instructions', async () => {

@@ -4,7 +4,14 @@ import { getSchemaDir, resolveSchema } from './resolver.js';
 import { ArtifactGraph } from './graph.js';
 import { detectCompleted } from './state.js';
 import { resolveSchemaForChange } from '../../utils/change-metadata.js';
-import { readProjectConfig, validateConfigRules } from '../project-config.js';
+import {
+  getGovernanceConfig,
+  readProjectConfig,
+  validateConfigRules,
+  serializeContextForInstructions,
+  getAdvisoryRules,
+  getStructuralRules,
+} from '../project-config.js';
 import type { Artifact, CompletedSet } from './types.js';
 
 // Session-level cache for validation warnings (avoid repeating same warnings)
@@ -61,14 +68,18 @@ export interface ArtifactInstructions {
   instruction: string | undefined;
   /** Project context from config (constraints/background for AI, not to be included in output) */
   context: string | undefined;
-  /** Artifact-specific rules from config (constraints for AI, not to be included in output) */
+  /** Advisory rules from config — hints that guide what the AI writes (not in output) */
   rules: string[] | undefined;
+  /** Structural rules from config — conditions the AI MUST verify before marking artifact done */
+  structuralRules: string[] | undefined;
   /** Template content (structure to follow - this IS the output format) */
   template: string;
   /** Dependencies with completion status and paths */
   dependencies: DependencyInfo[];
   /** Artifacts that become available after completing this one */
   unlocks: string[];
+  /** Missing governance approvals required before proceeding */
+  missingApprovals?: string[];
 }
 
 /**
@@ -254,9 +265,27 @@ export function generateInstructions(
   }
 
   // Extract context and rules as separate fields (not prepended to template)
-  const configContext = projectConfig?.context?.trim() || undefined;
-  const rulesForArtifact = projectConfig?.rules?.[artifactId];
-  const configRules = rulesForArtifact && rulesForArtifact.length > 0 ? rulesForArtifact : undefined;
+  const configContext = serializeContextForInstructions(projectConfig?.context);
+  const configRules = getAdvisoryRules(projectConfig, artifactId);
+  const configStructuralRules = getStructuralRules(projectConfig, artifactId);
+  const governance = getGovernanceConfig(projectConfig);
+
+  const missingApprovals: string[] = [];
+  const checkApproval = (enabled: boolean, relPath: string, label: string): void => {
+    if (!enabled) return;
+    const filePath = path.join(context.changeDir, relPath);
+    if (!fs.existsSync(filePath)) {
+      missingApprovals.push(`${label} (${relPath})`);
+    }
+  };
+  // Requirements approval gate before creating downstream design/tasks artifacts.
+  if (artifactId === 'design' || artifactId === 'tasks') {
+    checkApproval(
+      governance.stageApprovals.requirements,
+      governance.approvalFiles.requirements,
+      'requirements approval'
+    );
+  }
 
   return {
     changeName: context.changeName,
@@ -268,9 +297,11 @@ export function generateInstructions(
     instruction: artifact.instruction,
     context: configContext,
     rules: configRules,
+    structuralRules: configStructuralRules,
     template: templateContent,
     dependencies,
     unlocks,
+    missingApprovals: missingApprovals.length > 0 ? missingApprovals : undefined,
   };
 }
 

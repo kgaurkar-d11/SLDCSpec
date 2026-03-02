@@ -92,6 +92,19 @@ This tells you:
 - Their names, schemas, and status
 - What the user might be working on
 
+### Explore-then-Propose (recommended for non-trivial changes)
+
+For any change that touches multiple components or modifies existing behavior,
+the recommended workflow is explore first, then propose:
+
+1. Use explore mode to investigate the codebase and understand current state
+2. Capture scope implications, integration points, and affected components
+3. Then use \`/opsx:propose\` to generate artifacts grounded in what you discovered
+
+If the user hasn't explored before proposing a complex cross-component change,
+gently suggest it: "This touches multiple components — want to explore the codebase
+first so the proposal is grounded in reality?"
+
 ### When no change exists
 
 Think freely. When insights crystallize, you might offer:
@@ -275,6 +288,33 @@ When it feels like things are crystallizing, you might summarize:
 
 But this summary is optional. Sometimes the thinking IS the value.
 
+### Structured Session Summary
+
+When wrapping up a meaningful session — or any time the user asks — produce a structured summary with four distinct sections:
+
+**1. Facts discovered**
+What exists in the codebase: key files, functions, data models, how things currently work.
+
+**2. Decisions made**
+Choices agreed upon during this session: approach selected, patterns to follow, alternatives rejected.
+
+**3. Scope implications**
+Any finding that changes what needs to be built.
+- **EXPLICITLY FLAG** each scope implication as a POTENTIAL PROPOSAL AMENDMENT.
+- Example: "⚠ SCOPE: This change also requires modifying ml-serve-app — not just DCM"
+- Do NOT bury scope changes in the facts section.
+
+**4. Open questions**
+Unresolved items: what still needs investigation, what decisions are deferred.
+
+After the summary, offer to capture it:
+- Scope implications → amend \`proposal.md\`
+- Decisions → append to \`design.md\`
+- New work identified → add to \`tasks.md\`
+- Full summary → new artifact or design appendix
+
+Do NOT leave scope-changing insights only in chat history.
+
 ---
 
 ## Guardrails
@@ -286,7 +326,8 @@ But this summary is optional. Sometimes the thinking IS the value.
 - **Don't auto-capture** - Offer to save insights, don't just do it
 - **Do visualize** - A good diagram is worth many paragraphs
 - **Do explore the codebase** - Ground discussions in reality
-- **Do question assumptions** - Including the user's and your own`,
+- **Do question assumptions** - Including the user's and your own
+- **Do flag scope implications explicitly** - Never bury "this also needs changing" in prose`,
     license: 'MIT',
     compatibility: 'Requires openspec CLI.',
     metadata: { author: 'openspec', version: '1.0' },
@@ -390,6 +431,19 @@ This tells you:
 
 If the user mentioned a specific change name, read its artifacts for context.
 
+### Explore-then-Propose (recommended for non-trivial changes)
+
+For any change that touches multiple components or modifies existing behavior,
+the recommended workflow is explore first, then propose:
+
+1. Use explore mode to investigate the codebase and understand current state
+2. Capture scope implications, integration points, and affected components
+3. Then use \`/opsx:propose\` to generate artifacts grounded in what you discovered
+
+If the user hasn't explored before proposing a complex cross-component change,
+gently suggest it: "This touches multiple components — want to explore the codebase
+first so the proposal is grounded in reality?"
+
 ### When no change exists
 
 Think freely. When insights crystallize, you might offer:
@@ -453,6 +507,33 @@ There's no required ending. Discovery might:
 
 When things crystallize, you might offer a summary - but it's optional. Sometimes the thinking IS the value.
 
+### Structured Session Summary
+
+When wrapping up a meaningful session — or any time the user asks — produce a structured summary with four distinct sections:
+
+**1. Facts discovered**
+What exists in the codebase: key files, functions, data models, how things currently work.
+
+**2. Decisions made**
+Choices agreed upon during this session: approach selected, patterns to follow, alternatives rejected.
+
+**3. Scope implications**
+Any finding that changes what needs to be built.
+- **EXPLICITLY FLAG** each scope implication as a POTENTIAL PROPOSAL AMENDMENT.
+- Example: "⚠ SCOPE: This change also requires modifying ml-serve-app — not just DCM"
+- Do NOT bury scope changes in the facts section.
+
+**4. Open questions**
+Unresolved items: what still needs investigation, what decisions are deferred.
+
+After the summary, offer to capture it:
+- Scope implications → amend \`proposal.md\`
+- Decisions → append to \`design.md\`
+- New work identified → add to \`tasks.md\`
+- Full summary → new artifact or design appendix
+
+Do NOT leave scope-changing insights only in chat history.
+
 ---
 
 ## Guardrails
@@ -464,6 +545,7 @@ When things crystallize, you might offer a summary - but it's optional. Sometime
 - **Don't auto-capture** - Offer to save insights, don't just do it
 - **Do visualize** - A good diagram is worth many paragraphs
 - **Do explore the codebase** - Ground discussions in reality
-- **Do question assumptions** - Including the user's and your own`
+- **Do question assumptions** - Including the user's and your own
+- **Do flag scope implications explicitly** - Never bury "this also needs changing" in prose`
   };
 }

@@ -51,7 +51,40 @@ export function getArchiveChangeSkillTemplate(): SkillTemplate {
 
    **If no tasks file exists:** Proceed without task-related warning.
 
-4. **Assess delta spec sync state**
+3.5. **Spec traceability check** (non-blocking)
+
+   For each delta spec under \`openspec/changes/<name>/specs/\`:
+   a. List all scenario headings (\`#### Scenario:\` lines)
+   b. Check tasks.md for a corresponding task (keyword match on scenario name, or an explicit entry in the \`## Coverage Notes\` section)
+   c. Any scenario with no task and no coverage note is flagged as potentially unimplemented
+
+   If uncovered scenarios are found, warn the user (this is informational — do NOT block archive):
+   > "These spec scenarios have no corresponding tasks and are not marked as covered:
+   > [list of scenario names]
+   > This may indicate incomplete implementation. Archive can still proceed."
+
+   If no delta specs exist or all scenarios are covered, proceed silently.
+
+4. **Check for required governance approvals**
+
+   Run \`openspec status --json\` to get governance configuration.
+   
+   Check if \`beforeArchive\` or \`deployChecklist\` approvals are enabled:
+   
+   **If blocked by governance approvals:**
+   - List which approvals are missing (e.g., "beforeArchive approval", "deployChecklist approval")
+   - Explain why they're required (e.g., "Your project requires approval before archiving changes")
+   - Ask: "Shall I mark this as approved?"
+   - On confirmation:
+     - Create each approval file at the path specified in governance config
+     - Content: "Approved by [user] on [current date]\\n\\nThis approval was granted to archive this change."
+     - Confirm files created successfully
+     - Continue with archive
+   - If user declines:
+     - Explain how to create the approval files manually or adjust the governance config
+     - Pause and wait for instructions
+
+5. **Assess delta spec sync state**
 
    Check for delta specs at \`openspec/changes/<name>/specs/\`. If none exist, proceed without sync prompt.
 
@@ -66,7 +99,7 @@ export function getArchiveChangeSkillTemplate(): SkillTemplate {
 
    If user chooses sync, use Task tool (subagent_type: "general-purpose", prompt: "Use Skill tool to invoke openspec-sync-specs for change '<name>'. Delta spec analysis: <include the analyzed delta spec summary>"). Proceed to archive regardless of choice.
 
-5. **Perform the archive**
+6. **Perform the archive**
 
    Create the archive directory if it doesn't exist:
    \`\`\`bash
@@ -83,7 +116,7 @@ export function getArchiveChangeSkillTemplate(): SkillTemplate {
    mv openspec/changes/<name> openspec/changes/archive/YYYY-MM-DD-<name>
    \`\`\`
 
-6. **Display summary**
+7. **Display summary**
 
    Show archive completion summary including:
    - Change name
@@ -165,6 +198,20 @@ export function getOpsxArchiveCommandTemplate(): CommandTemplate {
    - Proceed if user confirms
 
    **If no tasks file exists:** Proceed without task-related warning.
+
+3.5. **Spec traceability check** (non-blocking)
+
+   For each delta spec under \`openspec/changes/<name>/specs/\`:
+   a. List all scenario headings (\`#### Scenario:\` lines)
+   b. Check tasks.md for a corresponding task (keyword match on scenario name, or an explicit entry in the \`## Coverage Notes\` section)
+   c. Any scenario with no task and no coverage note is flagged as potentially unimplemented
+
+   If uncovered scenarios are found, warn the user (informational — do NOT block archive):
+   > "These spec scenarios have no corresponding tasks and are not marked as covered:
+   > [list of scenario names]
+   > This may indicate incomplete implementation. Archive can still proceed."
+
+   If no delta specs exist or all scenarios are covered, proceed silently.
 
 4. **Assess delta spec sync state**
 

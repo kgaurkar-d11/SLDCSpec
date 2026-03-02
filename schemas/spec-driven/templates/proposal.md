@@ -18,6 +18,17 @@
      Use existing spec names from openspec/specs/. Leave empty if no requirement changes. -->
 - `<existing-name>`: <what requirement is changing>
 
+## Affected Components
+
+<!-- List every component in the system and make an explicit yes/no decision.
+     If config.yaml defines an architecture section, every component listed there MUST appear here.
+     - yes: include a brief summary of what kind of changes are needed
+     - no: include a brief rationale (e.g., "no API surface change required") -->
+
+| Component | Changes Needed | Summary |
+|-----------|---------------|---------|
+| <!-- component-name --> | yes/no | <!-- yes: describe change type (API contract, data model, business logic, config). no: why not. --> |
+
 ## Impact
 
 <!-- Affected code, APIs, dependencies, systems -->

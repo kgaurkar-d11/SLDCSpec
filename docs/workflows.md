@@ -2,6 +2,62 @@
 
 This guide covers common workflow patterns for OpenSpec and when to use each one. For basic setup, see [Getting Started](getting-started.md). For command reference, see [Commands](commands.md).
 
+## Chat-First Quick Start
+
+After running `openspec init` and `openspec update`, you can drive the entire
+workflow through natural chat. No commands needed.
+
+### New Feature
+
+```text
+You: I want to add dark mode support
+
+AI:  I'll create a change for that. Let me set up the proposal and planning
+     artifacts...
+     ✓ proposal.md — what and why
+     ✓ specs/ui/spec.md — requirements
+     ✓ design.md — technical approach
+     ✓ tasks.md — implementation steps
+     Ready for implementation. Want me to start?
+
+You: Yes, go ahead
+
+AI:  Working through tasks...
+     ✓ 1/4 Created ThemeContext
+     ✓ 2/4 Added CSS variables
+     ✓ 3/4 Toggle component
+     ✓ 4/4 localStorage persistence
+     All done! Want me to archive this change?
+
+You: Yes
+
+AI:  ✓ Specs synced
+     ✓ Change archived
+```
+
+### Resume in New Chat
+
+```text
+You: Let's keep working
+
+AI:  I see you have an active change: add-dark-mode (2/4 tasks complete).
+     Picking up where we left off...
+```
+
+### Multiple Changes
+
+```text
+You: What should I work on?
+
+AI:  You have 3 active changes:
+     1. add-dark-mode (2/4 tasks)
+     2. fix-login-bug (ready to implement)
+     3. refactor-api (proposal only)
+     Which would you like to continue?
+```
+
+> **Power Users:** All `/opsx:*` commands still work. See the [Commands](commands.md) reference for explicit control.
+
 ## Philosophy: Actions, Not Phases
 
 Traditional workflows force you through phases: planning, then implementation, then done. But real work doesn't fit neatly into boxes.
@@ -43,6 +99,8 @@ Typical flow:
 ```text
 /opsx:propose ──► /opsx:apply ──► /opsx:archive
 ```
+
+With governance-enabled autopilot, new chats default to propose-first unless an active change is resumed.
 
 ### Expanded/Full Workflow (custom selection)
 
@@ -302,6 +360,15 @@ AI:  ✓ Synced specs to openspec/specs/auth/spec.md
 ```
 
 Archive will prompt if specs aren't synced. It won't block on incomplete tasks, but it will warn you.
+
+### Testing Strategy (TDD vs Test-Last)
+
+Teams can configure testing strategy in `openspec/config.yaml` governance settings:
+
+- `tdd` (recommended): define and run tests first, then implement to green.
+- `test-last`: supported, but can require explicit human approval before apply in governed projects.
+
+When governance approvals are enabled, missing approval artifacts block progression until provided.
 
 ## When to Use What
 
